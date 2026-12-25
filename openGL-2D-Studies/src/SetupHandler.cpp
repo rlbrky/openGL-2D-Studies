@@ -1,11 +1,31 @@
 #include "SetupHandler.h"
 
 #include "Scene.h"
+#include "SceneNode.h"
+#include "UI.h"
+#include "VertexArrayObject.h"
+#include "imgui.h"
+
+#include <algorithm>
 #include <iostream>
+#include <glm/geometric.hpp>
+#include <glm/matrix.hpp>
+
+namespace
+{
+	const float PICK_DISTANCE = 0.05f;	//How close the cursor has to be to grab a vertex.
+	const float ZOOM_STEP = 0.125f;
+	const float MIN_ZOOM = 0.125f;		//Has to stay above 0, otherwise objects vanish or flip.
+	const float MAX_ZOOM = 4.0f;
+}
 
 SetupHandler::SetupHandler()
 {
 	m_Window = nullptr;
+	m_Scene = nullptr;
+	m_Zoom = 1.0f;
+	m_DraggedNode = nullptr;
+	m_DraggedVertex = -1;
 }
 
 GLFWwindow* SetupHandler::GetWindowPtr()const
@@ -13,25 +33,21 @@ GLFWwindow* SetupHandler::GetWindowPtr()const
 	return m_Window;
 }
 
-void SetupHandler::SetLists()
-{
-	m_VertexList = m_Scene->GetUI()->GetVertexList();
-	m_VboIDList = m_Scene->GetUI()->GetVboIDList();
-	m_ObjCoordinates = m_Scene->GetUI()->GetObjCoordinates();
-	i, j, k = -1;
-}
-
 bool SetupHandler::Build(int width, int height)
 {
 	if (!glfwInit())
-		return 0;
+	{
+		std::cout << "Failed to initialize GLFW" << std::endl;
+		return false;
+	}
 
-	
+	//Shaders are written for 3.3. MacOS only gives a modern context if we ask for core + forward compatible.
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 
 	m_Window = glfwCreateWindow(width, height, "MyWindow", NULL, NULL);
-	glfwSetWindowUserPointer(m_Window, this);
-	m_Width = width;
-	m_Height = height;
 
 	if (m_Window == NULL)
 	{
@@ -40,18 +56,29 @@ bool SetupHandler::Build(int width, int height)
 		return false;
 	}
 
+	glfwSetWindowUserPointer(m_Window, this);
+
 	glfwSetMouseButtonCallback(m_Window, mouse_button_callback);
+	glfwSetCursorPosCallback(m_Window, cursor_position_callback);
 
 	//Mouse scroll callback for zoom property.
 	glfwSetScrollCallback(m_Window, scroll_callback);
+	glfwSetFramebufferSizeCallback(m_Window, framebuffer_size_callback);
 
 	glfwMakeContextCurrent(m_Window);
+	glfwSwapInterval(1); //Don't draw faster than the screen refreshes.
 
 	//Checking if GLAD is working correctly.
 	if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
 		std::cout << "Failed to initialize OpenGL context" << std::endl;
-		return -1;
+		glfwTerminate();
+		return false;
 	}
+
+	//Framebuffer can be bigger than the window (Retina screens).
+	int framebufferWidth, framebufferHeight;
+	glfwGetFramebufferSize(m_Window, &framebufferWidth, &framebufferHeight);
+	framebuffer_size_callback(m_Window, framebufferWidth, framebufferHeight);
 
 	return true;
 }
@@ -88,133 +115,118 @@ Scene* SetupHandler::GetScene()
 	return m_Scene;
 }
 
-void SetupHandler::UpdateBuffer(unsigned int& id, unsigned int offset, void* data, unsigned int size, unsigned int target) {
-	glBindBuffer(target, id);
-	glBufferSubData(target, offset, size, data);
+glm::vec2 SetupHandler::CursorToScene(double mouseX, double mouseY)const
+{
+	int width, height;
+	glfwGetWindowSize(m_Window, &width, &height);
+
+	//Scene is drawn to a centered square, see framebuffer_size_callback.
+	double size = std::max(1, std::min(width, height));
+	double x = (2.0 * mouseX - width) / size;
+	double y = (height - 2.0 * mouseY) / size;
+	return glm::vec2((float)x, (float)y);
+}
+
+void SetupHandler::FindClosestVertex(SceneNode* node, glm::vec2 cursor, float& closestDistance)
+{
+	if (Mesh* mesh = node->GetMesh())
+	{
+		//Matrix has the position, rotation, scale and all the parents of the object in it.
+		glm::mat3 transform = node->GetTransform()->GetWorldMatrix();
+		VertexArrayObject* vao = mesh->GetVAO();
+
+		for (int i = 0; i < vao->GetVertexCount(); i++)
+		{
+			glm::vec2 position = glm::vec2(transform * glm::vec3(vao->GetVertex(i), 1.0f));
+			float distance = glm::distance(position, cursor);
+			if (distance <= closestDistance) //Equal ones go to the object that is drawn on top.
+			{
+				closestDistance = distance;
+				m_DraggedNode = node;
+				m_DraggedVertex = i;
+			}
+		}
+	}
+
+	for (auto child : node->GetChildList())
+	{
+		FindClosestVertex(child, cursor, closestDistance);
+	}
+}
+
+bool SetupHandler::PickVertex(glm::vec2 cursor)
+{
+	ReleaseVertex();
+	if (!m_Scene)
+		return false;
+
+	float closestDistance = PICK_DISTANCE;
+	FindClosestVertex(m_Scene->GetRoot(), cursor, closestDistance);
+	return m_DraggedNode != nullptr;
+}
+
+void SetupHandler::DragVertex(glm::vec2 cursor)
+{
+	if (!m_DraggedNode)
+		return;
+
+	//Buffers hold local positions, so cursor has to go through the inverse of the object's transform.
+	glm::mat3 toLocal = glm::inverse(m_DraggedNode->GetTransform()->GetWorldMatrix());
+	glm::vec2 localPosition = glm::vec2(toLocal * glm::vec3(cursor, 1.0f));
+	m_DraggedNode->GetMesh()->GetVAO()->SetVertex(m_DraggedVertex, localPosition);
+}
+
+void SetupHandler::ReleaseVertex()
+{
+	m_DraggedNode = nullptr;
+	m_DraggedVertex = -1;
+}
+
+void SetupHandler::Zoom(float amount)
+{
+	if (!m_Scene)
+		return;
+
+	m_Zoom = std::max(MIN_ZOOM, std::min(MAX_ZOOM, m_Zoom + amount * ZOOM_STEP));
+	m_Scene->GetUI()->SetSceneNodeScale(m_Zoom);
 }
 
 void SetupHandler::mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 {
 	SetupHandler* handler = static_cast<SetupHandler*>(glfwGetWindowUserPointer(window));
 
-	if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
-	{
-		handler->m_WcoordVertices.clear();
-		handler->m_objNWorldCoord.clear();
+	if (button != GLFW_MOUSE_BUTTON_LEFT)
+		return;
 
-		handler->SetLists();
-
-		double mouseX, mouseY;
-		glfwGetCursorPos(window, &mouseX, &mouseY);
-		
-		for (int i = 0; i < handler->m_ObjCoordinates.size(); i++) //Saves local vertex data as world coordinates of vertices
-		{
-			VertexTypeList tempList;
-			for (int j = 0; j < handler->m_VertexList.at(i).size(); j += 3)
-			{
-				if (handler->m_ObjCoordinates.at(i).x == 0.0f && handler->m_ObjCoordinates.at(i).y == 0.0f)
-				{
-					tempList.push_back(handler->m_VertexList.at(i).at(j));
-					tempList.push_back(handler->m_VertexList.at(i).at(j + 1));
-				}
-				else if (handler->m_ObjCoordinates.at(i).x == 0.0f && handler->m_ObjCoordinates.at(i).y != 0.0f)
-				{
-					tempList.push_back(handler->m_VertexList.at(i).at(j));
-					tempList.push_back(handler->m_ObjCoordinates.at(i).y * handler->m_VertexList.at(i).at(j + 1));
-				}
-				else if (handler->m_ObjCoordinates.at(i).x != 0.0f && handler->m_ObjCoordinates.at(i).y == 0.0f)
-				{
-					tempList.push_back(handler->m_ObjCoordinates.at(i).x * handler->m_VertexList.at(i).at(j));
-					tempList.push_back(handler->m_VertexList.at(i).at(j + 1));
-				}
-				else
-				{
-					tempList.push_back(handler->m_ObjCoordinates.at(i).x * handler->m_VertexList.at(i).at(j));
-					tempList.push_back(handler->m_ObjCoordinates.at(i).y * handler->m_VertexList.at(i).at(j + 1));
-				}
-				tempList.push_back(1.0f);
-				handler->m_WcoordVertices.push_back(tempList);
-			}
-			handler->m_objNWorldCoord.push_back(handler->m_WcoordVertices);
-		}
-
-		//Getting the x and y values in between -1,1 instead of pixel coordinates.
-		float x = (2.0f * mouseX) / handler->m_Width - 1.0f;
-		float y = 1.0f - (2.0f * mouseY) / handler->m_Height;
-		float z = 1.0f; 
-
-		for (int i = 0; i < handler->m_objNWorldCoord.size(); i++)
-		{
-			for (int j = 0; j < handler->m_WcoordVertices.size() ; j++)
-			{
-				if (!handler->m_WcoordVertices.empty() && !handler->m_WcoordVertices.at(j).empty())
-				{
-					for (int k = 0;k < handler->m_WcoordVertices.at(j).size(); k+=3)
-					{
-						if (x >= (handler->m_WcoordVertices.at(j).at(k) - 0.05f) && x <= (handler->m_WcoordVertices.at(j).at(k) + 0.05f)
-							&& y >= (handler->m_WcoordVertices.at(j).at(k+1) - 0.05f)
-							&& y <= (handler->m_WcoordVertices.at(j).at(k+1) + 0.05f))
-						{
-							std::cout << "Vertex saved " << i << std::endl;
-							handler->i = i;
-							handler->j = j;
-							handler->k = k;
-						}
-					}
-				}
-			}
-		}
-		std::cout << "P_Cursor Position at (" << x << " : " << y << std::endl;
-	}
-
-	if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE)
+	//Clicks on the panels should not grab the objects behind them.
+	if (action == GLFW_PRESS && !ImGui::GetIO().WantCaptureMouse)
 	{
 		double mouseX, mouseY;
 		glfwGetCursorPos(window, &mouseX, &mouseY);
-		std::cout << "R_Cursor Position at (" << mouseX << " : " << mouseY << std::endl; 
-
-		float x = (2.0f * mouseX) / handler->m_Width - 1.0f;
-		float y = 1.0f - (2.0f * mouseY) / handler->m_Height;
-		float z = 1.0f;
-		if (!handler->m_WcoordVertices.empty() && handler->i != -1 && handler->j != -1 && handler->k != -1)
-		{
-			if (!handler->m_WcoordVertices.at(handler->j).empty() && !handler->m_objNWorldCoord.at(handler->i).empty())
-			{
-				handler->m_WcoordVertices.at(handler->j).at(handler->k) = x;
-				handler->m_WcoordVertices.at(handler->j).at(handler->k + 1) = y;
-
-				/*std::cout << "I : " << handler->i << std::endl;
-				std::cout << "J : " << handler->j << std::endl;
-				std::cout << "K : " << handler->k << std::endl;*/
-
-				handler->UpdateBuffer(handler->m_VboIDList.at(handler->i), 0, &handler->m_WcoordVertices.at(handler->j).at(0), sizeof(VertexTypes) * handler->m_WcoordVertices.at(handler->j).size(), GL_ARRAY_BUFFER);
-
-				handler->i = -1;
-				handler->j = -1;
-				handler->k = -1;
-			}
-		}
+		handler->PickVertex(handler->CursorToScene(mouseX, mouseY));
 	}
-	//glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-	//if (glfwRawMouseMotionSupported())
-	//    glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE); //Can make it false for optimization after you are done maybe ?
-	//glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+	else if (action == GLFW_RELEASE)
+	{
+		handler->ReleaseVertex();
+	}
+}
+
+void SetupHandler::cursor_position_callback(GLFWwindow* window, double mouseX, double mouseY)
+{
+	SetupHandler* handler = static_cast<SetupHandler*>(glfwGetWindowUserPointer(window));
+	handler->DragVertex(handler->CursorToScene(mouseX, mouseY));
 }
 
 void SetupHandler::scroll_callback(GLFWwindow* window, double xoffset, double yoffset)
 {
 	SetupHandler* handler = static_cast<SetupHandler*>(glfwGetWindowUserPointer(window));
 
-	float scrollAmount = 0.125f;
-	if (yoffset == 1 && handler->zoom < 1)
-		handler->zoom += scrollAmount;
-	if (yoffset == -1 && handler->zoom > -1)
-		handler->zoom -= scrollAmount;
+	if (!ImGui::GetIO().WantCaptureMouse)
+		handler->Zoom((float)yoffset); //Trackpads send fractions, not just 1 and -1.
+}
 
-	if (handler->zoom > 1.0f)
-		handler->zoom = 1.0f;
-	if (handler->zoom < -1.0f)
-		handler->zoom = -1.0f;
-
-	handler->m_Scene->GetUI()->SetSceneNodeScale(handler->zoom);
+void SetupHandler::framebuffer_size_callback(GLFWwindow* window, int width, int height)
+{
+	int size = std::min(width, height);
+	glViewport((width - size) / 2, (height - size) / 2, size, size);
 }

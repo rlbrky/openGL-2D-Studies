@@ -23,6 +23,19 @@ Scene::Scene(GLFWwindow* myWindow)
 	Build(myWindow);
 }
 
+Scene::~Scene()
+{
+	ImGui_ImplOpenGL3_Shutdown();
+	ImGui_ImplGlfw_Shutdown();
+	ImGui::DestroyContext(); //Saves the panel layout to imgui.ini too.
+
+	delete m_UI;
+	delete m_Root;
+	delete m_MeshManager;
+	delete m_VaoManager;
+	delete shader;
+}
+
 void Scene::Build(GLFWwindow* myWindow)
 {
 	ImGui::CreateContext();
@@ -55,6 +68,10 @@ void Scene::CreateShader()
 
 UI* Scene::GetUI() {
 	return m_UI;
+}
+
+SceneNode* Scene::GetRoot() {
+	return m_Root;
 }
 
 void Scene::DrawGui()

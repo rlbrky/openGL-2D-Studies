@@ -8,8 +8,7 @@ private:
 	unsigned int m_VaoID;
 	std::vector<unsigned int> m_AttribList;
 	unsigned int m_IndexCount;
-	unsigned int m_VertexCount;
-	int verticesSize;
+	VertexTypeList m_Vertices;																									//Copy of the data in VBO, 3 floats for every vertex.
 public:
 	VertexArrayObject();
 	~VertexArrayObject();
@@ -21,7 +20,8 @@ public:
 	int GetIndexCount();
 	int GetVertexCount();
 
-	int GetVerticesSize();
+	glm::vec2 GetVertex(int index);																							//Local position of the vertex.
+	void SetVertex(int index, const glm::vec2& position);													//Changes both our copy and the VBO.
 
 	void Activate();																														//Bind vertexArray and VertexAttribArray
 	void Deactivate();

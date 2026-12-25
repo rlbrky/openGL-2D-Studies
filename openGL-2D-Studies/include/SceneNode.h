@@ -12,6 +12,7 @@ public:
 	typedef std::vector<SceneNode*> SceneNodeList;
 
 	SceneNode(SceneNode* parent = nullptr);
+	virtual ~SceneNode();																			//Deletes childs, meshes and transform too.
 
 	virtual void Build(MeshManager* MeshManager = 0);		//Call build func for every node.
 	virtual void Start();																			//Empty for now.
@@ -36,7 +37,7 @@ public:
 
 	SceneNode* GetParent();
 	Transform* GetTransform();
-	Mesh* GetMesh();
+	Mesh* GetMesh();																					//nullptr if node has no mesh, like the root.
 
 protected:
 	std::string					m_name;

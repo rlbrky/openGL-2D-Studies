@@ -13,7 +13,7 @@ class Shader {
 private:
 	unsigned int shaderID;
 
-	unsigned int uniformColor, uniformMtxTransform;
+	int uniformColor, uniformMtxTransform; //-1 if shader does not have them.
 
 	void CompileShader(const char* vertexCode, const char* fragmentCode);											//Create and prepare shader.
 	void AddShader(unsigned int program, const char* shaderCode, GLenum shaderType);					//Fill shader data with glShaderSource and stuff.

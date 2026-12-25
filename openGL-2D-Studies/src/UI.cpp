@@ -9,8 +9,6 @@
 #include "imgui_impl_opengl3.h"
 #include "imgui_stdlib.h"
 
-#include <iostream>
-#include <glad.h>
 
 UI::UI(MeshManager* meshManager, SceneNode* root)
 {
@@ -21,7 +19,8 @@ UI::UI(MeshManager* meshManager, SceneNode* root)
 	m_ActiveNode = m_Root;
 	childToBeName = "";
 
-	rootChildCount = 0;
+	m_DroppedNode = nullptr;
+	m_DropTarget = nullptr;
 }
 
 void UI::SetSceneNodeScale(float zoom)
@@ -50,7 +49,6 @@ void UI::Draw()
 			squareNode->SetName(name);
 			m_Root->AddChild(squareNode);
 			SetActiveNode(squareNode);
-			rootChildCount++;
 		}
 
 		if (ImGui::MenuItem("Triangle"))
@@ -63,7 +61,6 @@ void UI::Draw()
 			triangleNode->SetName(name);
 			m_Root->AddChild(triangleNode);
 			SetActiveNode(triangleNode);
-			rootChildCount++;
 		}
 
 		if (ImGui::MenuItem("Circle"))
@@ -76,7 +73,6 @@ void UI::Draw()
 			circleNode->SetName(name);
 			m_Root->AddChild(circleNode);
 			SetActiveNode(circleNode);
-			rootChildCount++;
 		}
 		ImGui::EndMenu();
 	}
@@ -100,19 +96,18 @@ void UI::Draw()
 	ImGui::ColorEdit3("Color", (float*)&color);
 	m_ActiveNode->SetColorValues(color);
 
-	ImGui::Separator();
-	if (ImGui::Button("Get VboID"))
+	//Changes the shape of a square, only works on objects with 4 vertices.
+	Mesh* mesh = m_ActiveNode->GetMesh();
+	if (mesh && mesh->GetVAO()->GetVertexCount() == 4)
 	{
-		VertexTypeList vertices = {
-		   -0.35f, -0.35f, 1.0f,
-		   0.2f, -0.2f, 1.0f, 
-		   -0.35f, 0.35f, 1.0f, 
-		   0.35f, 0.35f, 1.0f 
-		};
-		
-		glBindBuffer(GL_ARRAY_BUFFER, m_ActiveNode->GetMesh()->GetVAO()->GetVboID());
-		glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(VertexTypes) * vertices.size(), &vertices[0]);
-		//The offset that is 0 rn can be changed to be the same as how we fed the data in VAO Class.
+		ImGui::Separator();
+		if (ImGui::Button("Change Shape"))
+		{
+			mesh->GetVAO()->SetVertex(0, glm::vec2(-0.35f, -0.35f));
+			mesh->GetVAO()->SetVertex(1, glm::vec2(0.2f, -0.2f));
+			mesh->GetVAO()->SetVertex(2, glm::vec2(-0.35f, 0.35f));
+			mesh->GetVAO()->SetVertex(3, glm::vec2(0.35f, 0.35f));
+		}
 	}
 	ImGui::End(); //End of Properties Panel
 
@@ -134,35 +129,15 @@ void UI::Draw()
 
 	ImGui::Begin("Hierarchy"); //Hierarchy panel
 		DrawTree(m_Root);
-		if (oldChildCount != rootChildCount) {
-			oldChildCount = rootChildCount;
-			m_VertexList.clear();
-			m_VboIDList.clear();
-			for(auto child : m_Root->GetChildList())
-			{
-				VertexTypeList vertices;
-				vertices.resize(child->GetMesh()->GetVAO()->GetVerticesSize());
-				glBindBuffer(GL_ARRAY_BUFFER, child->GetMesh()->GetVAO()->GetVboID());
-				glGetBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(VertexTypes)*vertices.size(), &vertices[0]);
-				m_VertexList.push_back(vertices);
-				m_VboIDList.push_back(child->GetMesh()->GetVAO()->GetVboID());
-			}
-		}
-		if (!m_ObjCoordinates.empty()) {
-			m_ObjCoordinates.clear();
-		}
-		for (auto child : m_Root->GetChildList())
+		if (m_DroppedNode) //Done after drawing, so the tree doesn't change while we go through it.
 		{
-			m_ObjCoordinates.push_back(glm::vec2(child->GetTransform()->getPosition().x, child->GetTransform()->getPosition().y));
+			m_DropTarget->AddChild(m_DroppedNode);
+			m_DroppedNode = nullptr;
+			m_DropTarget = nullptr;
 		}
 	ImGui::End();
 }
-//VertexTypeList vertices = {
-//		-0.7 / 2, -0.7 / 2, 1.0f, //left bottom point 0
-//		0.4 / 2, -0.4 / 2, 1.0f, // right bottom point 1 
-//		-0.7 / 2, 0.7 / 2, 1.0f, //left top point 2 
-//		0.7 / 2, 0.7 / 2, 1.0f // right top 3
-//};
+
 void UI::DrawTree(SceneNode* node)
 {
 	if (node)
@@ -176,27 +151,32 @@ void UI::DrawTree(SceneNode* node)
 		{
 			flags |= ImGuiTreeNodeFlags_Leaf;
 		}
-		if (ImGui::TreeNodeEx(node->GetName().c_str(), flags))
-		{
-			if (ImGui::BeginDragDropTarget())//Drop procedures.
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("Organise_Tree"))
-				{
-					node->AddChild((*(SceneNode**)payload->Data));
-				}
+		//Node's address is the ID, because names can be the same or change while typing.
+		bool isOpen = ImGui::TreeNodeEx((void*)node, flags, "%s", node->GetName().c_str());
 
-				ImGui::EndDragDropTarget();
-			}
-			if (ImGui::IsItemActive())
+		if (ImGui::BeginDragDropTarget())//Drop procedures.
+		{
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("Organise_Tree"))
 			{
-				m_ActiveNode = node;
-				if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) //No flags set bc every node is both source and targets.
-				{
-					//Set it to carry nodes
-					ImGui::SetDragDropPayload("Organise_Tree", &node, sizeof(SceneNode*), ImGuiCond_Once);
-					ImGui::EndDragDropSource();
-				}
+				m_DroppedNode = *(SceneNode**)payload->Data;
+				m_DropTarget = node;
 			}
+
+			ImGui::EndDragDropTarget();
+		}
+		if (ImGui::IsItemActive())
+		{
+			m_ActiveNode = node;
+			if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) //No flags set bc every node is both source and targets.
+			{
+				//Set it to carry nodes
+				ImGui::SetDragDropPayload("Organise_Tree", &node, sizeof(SceneNode*), ImGuiCond_Once);
+				ImGui::EndDragDropSource();
+			}
+		}
+
+		if (isOpen)
+		{
 			for (int i = 0; i < node->GetChildCount(); i++)
 			{ //Write sceneNode's childs to panel
 				DrawTree(node->GetChild(i));
@@ -204,21 +184,6 @@ void UI::DrawTree(SceneNode* node)
 			ImGui::TreePop();
 		}
 	}
-}
-
-std::vector<VertexTypeList> UI::GetVertexList()
-{
-	return m_VertexList;
-}
-
-std::vector<unsigned int> UI::GetVboIDList()
-{
-	return m_VboIDList;
-}
-
-std::vector<glm::vec2> UI::GetObjCoordinates()
-{
-	return m_ObjCoordinates;
 }
 
 //OLD SYSTEM THAT LETS YOU SEE ALL ITEMS.

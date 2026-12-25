@@ -4,6 +4,7 @@
 #include "Mesh.h"
 #include "VAOManager.h"
 #include <glm/trigonometric.hpp>
+#include <string>
 
 
 
@@ -29,10 +30,10 @@ Mesh* MeshManager::createSquare(float length) {
 		VertexArrayObject* vao = new VertexArrayObject();
 		vao->Build(vertexList, indexList);
 		squareCount++;
-		m_VaoManager->AddNewObject("square " + squareCount, vao);
+		m_VaoManager->AddNewObject("square " + std::to_string(squareCount), vao);
 
 	Mesh* mesh = new Mesh();
-	mesh->m_Vao = m_VaoManager->GetVAO("square " + squareCount);
+	mesh->m_Vao = m_VaoManager->GetVAO("square " + std::to_string(squareCount));
 	mesh->m_IndexCount = mesh->m_Vao->GetIndexCount();
 
 	return mesh;
@@ -54,18 +55,17 @@ Mesh* MeshManager::createTriangle(float length) {
 		VertexArrayObject* vao = new VertexArrayObject();
 		vao->Build(vertices, indexList);
 		triangleCount++;
-		m_VaoManager->AddNewObject("triangle " + triangleCount, vao);
+		m_VaoManager->AddNewObject("triangle " + std::to_string(triangleCount), vao);
 
 	
 	Mesh* mesh = new Mesh();
-	mesh->m_Vao = m_VaoManager->GetVAO("triangle " + triangleCount);
+	mesh->m_Vao = m_VaoManager->GetVAO("triangle " + std::to_string(triangleCount));
 	mesh->m_IndexCount = mesh->m_Vao->GetIndexCount();
 
 	return mesh;
 }
 
 Mesh* MeshManager::createCircle(float radius, int pointCount) {
-	if (!m_VaoManager->GetVAO("circle"))
 	{
 		IndexList indexList;
 		VertexTypeList vertices;
@@ -96,11 +96,11 @@ Mesh* MeshManager::createCircle(float radius, int pointCount) {
 		VertexArrayObject* vao = new VertexArrayObject();
 		vao->Build(vertices, indexList);
 		circleCount++;
-		m_VaoManager->AddNewObject("circle " + circleCount, vao);
+		m_VaoManager->AddNewObject("circle " + std::to_string(circleCount), vao);
 	}
 
 	Mesh* mesh = new Mesh();
-	mesh->m_Vao = m_VaoManager->GetVAO("circle " + circleCount);
+	mesh->m_Vao = m_VaoManager->GetVAO("circle " + std::to_string(circleCount));
 	mesh->m_IndexCount = mesh->m_Vao->GetIndexCount();
 	return mesh;
 }

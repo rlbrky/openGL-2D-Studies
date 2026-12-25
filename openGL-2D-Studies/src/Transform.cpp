@@ -1,7 +1,7 @@
+#define GLM_ENABLE_EXPERIMENTAL //Needed for the gtx headers.
 #include "Transform.h"
 #include <glm/gtx/matrix_transform_2d.hpp>
-#include <iostream>
-#include <glm/gtx/matrix_decompose.hpp>
+#include <glm/trigonometric.hpp>
 
 Transform::Transform() {
 	m_position = glm::vec2(0.0f, 0.0f);
@@ -9,7 +9,6 @@ Transform::Transform() {
 	m_Rotation = glm::vec2(0.0f, 0.0f);
 	m_mtxTransform = glm::mat3(1);
 	m_Parent = nullptr;
-	m_AspectRatio = 1366 / 768;
 }
 glm::mat3 Transform::getMatrix() {
 	return m_mtxTransform;
@@ -34,18 +33,17 @@ void Transform::SetParentTransform(Transform* parent)
 	m_Parent = parent;
 }
 
-void Transform::ApplyParent(Transform* parent)
+glm::mat3 Transform::GetWorldMatrix() const
 {
-	if (parent) // Get values from parent.
-	{
-		mtxTranslate = glm::translate(mtxTranslate, parent->getPosition());
+	//Calculate transform in TRS - Translate - Rotate - Scale order.
+	glm::mat3 matrix = glm::translate(glm::mat3(1), m_position);
+	matrix = glm::rotate(matrix, glm::radians(m_Rotation.x));
+	matrix = glm::scale(matrix, m_scale);
 
-		mtxScale = glm::scale(mtxScale, parent->getScale());
-
-		mtxRot = glm::rotate(mtxRot, glm::radians(parent->getRotation().x));
-
-		ApplyParent(parent->GetParent());
-	}
+	//Parent goes to the left, so child moves, rotates and scales around its parent.
+	if (m_Parent)
+		return m_Parent->GetWorldMatrix() * matrix;
+	return matrix;
 }
 
 void Transform::SetRotation(const glm::vec2& angles) {
@@ -64,17 +62,5 @@ void Transform::SetScale(const glm::vec2& scale)
 
 void Transform::Update()
 {
-	mtxTranslate = glm::translate(glm::mat3(1), m_position);
-
-	mtxScale = glm::scale(glm::mat3(1), m_scale);
-	//mtxScale = glm::scale(mtxScale, glm::vec2(1.0f,  m_AspectRatio));
-	//mtxScale = glm::scale(mtxScale, glm::vec2(m_scale.x / m_AspectRatio, 1.0f));
-
-	mtxRot = glm::rotate(glm::mat3(1),glm::radians(m_Rotation.x));
-
-	ApplyParent(m_Parent);
-
-	//Calculate transform in TRS - Translate - Rotate - Scale order.
-
-	m_mtxTransform = mtxTranslate* mtxRot* mtxScale;
+	m_mtxTransform = GetWorldMatrix();
 }

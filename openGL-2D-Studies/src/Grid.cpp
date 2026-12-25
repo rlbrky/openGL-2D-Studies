@@ -2,6 +2,9 @@
 
 Grid::Grid(): gridShader(new Shader()) {
 	gridIndexCount = 0;
+	vertexBufferId = 0;
+	vertexArrayObjectId = 0;
+	indexBufferId = 0;
 }
 
 int Grid::createGrid(int segmentCount) {
@@ -62,5 +65,6 @@ int Grid::GetGridIndexCount() {
 Grid::~Grid() {
 	glDeleteVertexArrays(1, &vertexArrayObjectId);
 	glDeleteBuffers(1, &indexBufferId);
-	/*glDeleteBuffers(1, &vertexBufferId); */
+	glDeleteBuffers(1, &vertexBufferId);
+	delete gridShader;
 }

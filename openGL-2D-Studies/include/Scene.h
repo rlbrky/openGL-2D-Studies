@@ -7,7 +7,6 @@ class MeshManager;
 class VAOManager;
 class UI;
 class WindowScene;
-class GLFWwindow; //CAUTION
 class Grid;
 class SceneNode;
 
@@ -15,6 +14,7 @@ class Scene
 {
 public:
 	Scene(GLFWwindow* myWindow);
+	~Scene();																	//Closes imgui and deletes everything in the scene
 	void Build(GLFWwindow* myWindow);			//Create imgui context
 	void Draw();
 	void DrawGui();														//Open imgui newframe and call draw functions
@@ -22,6 +22,7 @@ public:
 	void CreateShader();												//Creates shader
 
 	UI* GetUI();
+	SceneNode* GetRoot();
 	MeshManager* getMeshManager();
 	VAOManager* GetVaoManager();
 private:

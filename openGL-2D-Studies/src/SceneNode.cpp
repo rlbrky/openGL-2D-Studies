@@ -8,6 +8,15 @@ SceneNode::SceneNode(SceneNode* parent)
 	m_color = glm::vec3(1.0f, 1.0f, 0.0f);
 }
 
+SceneNode::~SceneNode()
+{
+	for (auto nextNode : m_childs)
+		delete nextNode;
+	for (auto nextMesh : m_meshes)
+		delete nextMesh;
+	delete m_transform;
+}
+
 void SceneNode::Build(MeshManager* MeshManager)
 {
 	for (auto nextNode : m_childs)
@@ -49,33 +58,29 @@ void SceneNode::Draw(Shader* shader)
 
 void SceneNode::AddChild(SceneNode* child)
 {//Set child properties.
-	m_childs.push_back(child);
-	child->GetTransform()->SetParentTransform(m_transform);
+	//A node can't go under itself or one of its own childs, that would make an endless loop.
+	for (SceneNode* node = this; node; node = node->GetParent())
+	{
+		if (node == child)
+			return;
+	}
 
-	if (!child->GetParent())
-	{
-		child->SetParent(this);
-	}
-	else //Remove child from its previous parent.
-	{
-		SceneNode* tempParent = child->GetParent();
-		child->SetParent(this);
-		tempParent->RemoveChild(child);
-	}
+	if (child->GetParent()) //Remove child from its previous parent.
+		child->GetParent()->RemoveChild(child);
+
+	m_childs.push_back(child);
+	child->SetParent(this);
+	child->GetTransform()->SetParentTransform(m_transform);
 }
 
 void SceneNode::RemoveChild(SceneNode* child)
 {
-	if (!m_childs.empty())
+	for (std::vector<SceneNode*>::iterator iter = m_childs.begin(); iter != m_childs.end(); iter++)
 	{
-		int i = 0;
-		for (std::vector<SceneNode*>::iterator iter = m_childs.begin(); iter != m_childs.end(); iter++, i++)
+		if (*iter == child) //Names can be the same, so compare the nodes.
 		{
-			if (m_childs[i]->GetName() == child->GetName())
-			{
-				m_childs.erase(iter);
-				break;
-			}
+			m_childs.erase(iter);
+			break;
 		}
 	}
 }
@@ -117,7 +122,7 @@ std::string SceneNode::GetName()
 
 SceneNode* SceneNode::GetChild(int index)
 {
-	if (index < m_childs.size())
+	if (index >= 0 && index < (int)m_childs.size())
 		return m_childs[index];
 
 	return nullptr;
@@ -156,5 +161,5 @@ Transform* SceneNode::GetTransform()
 
 Mesh* SceneNode::GetMesh()
 {
-	return m_meshes[0];
+	return m_meshes.empty() ? nullptr : m_meshes[0];
 }

@@ -1,7 +1,10 @@
 #include "Shader.h"
+#include <cstring>
 
 Shader::Shader() {
 	shaderID = 0;
+	uniformColor = -1;
+	uniformMtxTransform = -1;
 }
 
 void Shader::AddShader(unsigned int program, const char* shaderCode, GLenum shaderType) {
@@ -27,6 +30,7 @@ void Shader::AddShader(unsigned int program, const char* shaderCode, GLenum shad
 	}
 
 	glAttachShader(program, shader);
+	glDeleteShader(shader); //Gets freed together with the program.
 }
 
 void Shader::CompileShader(const char* vertexCode, const char* fragmentCode) {
@@ -52,15 +56,6 @@ void Shader::CompileShader(const char* vertexCode, const char* fragmentCode) {
 		return;
 	}
 
-	//Checking if we can execute the program or not.
-	glValidateProgram(shaderID);
-	glGetProgramiv(shaderID, GL_LINK_STATUS, &result);
-	if (!result) {
-		glGetProgramInfoLog(shaderID, sizeof(eLog), NULL, eLog);
-		printf("Error validating program: %s \n", eLog);
-		return;
-	}
-
 	uniformMtxTransform = glGetUniformLocation(shaderID, "uMtxTransform");
 	uniformColor = glGetUniformLocation(shaderID, "uColor");
 }
@@ -79,7 +74,7 @@ std::string Shader::ReadFile(const char* fileLocation) {
 	std::ifstream fileStream(fileLocation, std::ios::in);
 
 	if (!fileStream.is_open()) {
-		printf("Failed to read %s! File doesn't exist.", fileLocation);
+		printf("Failed to read %s! File doesn't exist.\n", fileLocation);
 		return "";
 	}
 	std::string line;
@@ -98,7 +93,7 @@ void Shader::UseShader(){
 void Shader::ClearShader(){
 	if (shaderID != 0) {
 		glDeleteProgram(shaderID);
-		shaderID;
+		shaderID = 0;
 	}
 
 	//Any other reset.

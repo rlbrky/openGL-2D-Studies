@@ -22,18 +22,13 @@ public:
 
 	void DrawTree(SceneNode* node);																					//Create hierarchy panel using TreeNodeEX from imgui
 
-	std::vector<VertexTypeList> GetVertexList();
-	std::vector<unsigned int> GetVboIDList();
-	std::vector<glm::vec2> GetObjCoordinates();
-
 private:
 	MeshManager*									m_MeshManager;
 	SceneNode*											m_Root;
 	SceneNode*											m_ActiveNode;
 	FileManager										m_FileManager;
-	std::vector<glm::vec2>					m_ObjCoordinates;
-	std::vector<VertexTypeList>		m_VertexList;
-	std::vector<unsigned int>				m_VboIDList;
-	int															triangleCount, circleCount, squareCount, rootChildCount, oldChildCount;
+	SceneNode*											m_DroppedNode;				//Node that was dropped in hierarchy this frame.
+	SceneNode*											m_DropTarget;
+	int															triangleCount, circleCount, squareCount;
 	std::string												childToBeName;
 };
